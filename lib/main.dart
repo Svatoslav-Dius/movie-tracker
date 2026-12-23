@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'data/local/watchlist_dao.dart';
 import 'navigation/app_navigation.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await WatchlistDao.instance.refresh();
   runApp(const MovieTrackerApp());
 }
 

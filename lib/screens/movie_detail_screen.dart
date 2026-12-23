@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../data/local/watchlist_dao.dart';
+import '../data/local/watchlist_entity.dart';
 import '../models/movie.dart';
 import '../navigation/navigation_routes.dart';
 
@@ -28,6 +30,7 @@ class MovieDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final movie = _findMovieById(movieId);
     final colorScheme = Theme.of(context).colorScheme;
+    final dao = WatchlistDao.instance;
 
     if (movie == null) {
       return Scaffold(
@@ -63,7 +66,6 @@ class MovieDetailScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Плейсхолдер постера (у Лаб 4 замінимо на реальний постер із TMDB)
             Container(
               height: 210,
               decoration: BoxDecoration(
@@ -154,7 +156,49 @@ class MovieDetailScreen extends StatelessWidget {
                 context,
               ).textTheme.bodyLarge?.copyWith(height: 1.5),
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 24),
+            // Реактивна кнопка додавання/видалення в SQLite Watchlist
+            StreamBuilder<List<WatchlistEntity>>(
+              stream: dao.watchAll(),
+              initialData: dao.currentItems,
+              builder: (context, snapshot) {
+                final items = snapshot.data ?? const [];
+                final isSaved = items.any((item) => item.movieId == movie.id);
+
+                return FilledButton.icon(
+                  onPressed: () async {
+                    final added = await dao.toggleMovie(movie);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            added
+                                ? 'Додано до списку перегляду'
+                                : 'Видалено зі списку перегляду',
+                          ),
+                          duration: const Duration(seconds: 2),
+                        ),
+                      );
+                    }
+                  },
+                  icon: Icon(
+                    isSaved ? Icons.bookmark : Icons.bookmark_add_outlined,
+                  ),
+                  label: Text(
+                    isSaved
+                        ? 'У списку перегляду (видалити)'
+                        : 'Додати до списку перегляду',
+                  ),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: () => _navigateBack(context),
               icon: const Icon(Icons.arrow_back),

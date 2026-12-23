@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import '../data/local/watchlist_dao.dart';
+import '../data/local/watchlist_entity.dart';
 import '../models/movie.dart';
 import '../navigation/navigation_routes.dart';
+import '../widgets/token_dialog.dart';
 
 class MovieSearchScreen extends StatefulWidget {
   const MovieSearchScreen({super.key});
@@ -69,22 +72,33 @@ class _MovieSearchScreenState extends State<MovieSearchScreen> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final dao = WatchlistDao.instance;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('🎬 Каталог фільмів'),
         centerTitle: true,
         actions: [
-          if (_savedQuery.isNotEmpty)
-            IconButton(
-              onPressed: _resetSearch,
-              tooltip: 'Скинути пошук',
-              icon: const Icon(Icons.refresh),
-            ),
           IconButton(
-            onPressed: () => const WatchlistRoute().push(context),
-            tooltip: 'Список перегляду',
-            icon: const Icon(Icons.bookmarks_outlined),
+            onPressed: () => showTmdbTokenDialog(context),
+            tooltip: 'TMDB Bearer Token',
+            icon: const Icon(Icons.key_outlined),
+          ),
+          StreamBuilder<List<WatchlistEntity>>(
+            stream: dao.watchAll(),
+            initialData: dao.currentItems,
+            builder: (context, snapshot) {
+              final count = snapshot.data?.length ?? 0;
+              return IconButton(
+                onPressed: () => const WatchlistRoute().push(context),
+                tooltip: 'Список перегляду',
+                icon: Badge(
+                  isLabelVisible: count > 0,
+                  label: Text('$count'),
+                  child: const Icon(Icons.bookmarks_outlined),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -162,60 +176,81 @@ class _MovieSearchScreenState extends State<MovieSearchScreen> {
                 ),
               ),
             Expanded(
-              child: _filteredMovies.isEmpty
-                  ? Center(
+              child: StreamBuilder<List<WatchlistEntity>>(
+                stream: dao.watchAll(),
+                initialData: dao.currentItems,
+                builder: (context, snapshot) {
+                  final savedIds = (snapshot.data ?? const [])
+                      .map((e) => e.movieId)
+                      .toSet();
+
+                  if (_filteredMovies.isEmpty) {
+                    return Center(
                       child: Text(
                         'За запитом "$_savedQuery" нічого не знайдено.',
                         style: Theme.of(context).textTheme.bodyLarge,
                         textAlign: TextAlign.center,
                       ),
-                    )
-                  : ListView.separated(
-                      itemCount: _filteredMovies.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (context, index) {
-                        final movie = _filteredMovies[index];
-                        return Card(
-                          clipBehavior: Clip.antiAlias,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                    );
+                  }
+
+                  return ListView.separated(
+                    itemCount: _filteredMovies.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (context, index) {
+                      final movie = _filteredMovies[index];
+                      final isSaved = savedIds.contains(movie.id);
+
+                      return Card(
+                        clipBehavior: Clip.antiAlias,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: ListTile(
+                          onTap: () => _openMovieDetails(movie),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
                           ),
-                          child: ListTile(
-                            onTap: () => _openMovieDetails(movie),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
-                            ),
-                            leading: CircleAvatar(
-                              backgroundColor: colorScheme.primaryContainer,
-                              foregroundColor: colorScheme.onPrimaryContainer,
-                              child: Text(
-                                movie.rating.toStringAsFixed(1),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                            title: Text(
-                              '${movie.title} (${movie.year})',
+                          leading: CircleAvatar(
+                            backgroundColor: colorScheme.primaryContainer,
+                            foregroundColor: colorScheme.onPrimaryContainer,
+                            child: Text(
+                              movie.rating.toStringAsFixed(1),
                               style: const TextStyle(
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
                               ),
                             ),
-                            subtitle: Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                '${movie.genre} • ${movie.overview}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            trailing: const Icon(Icons.chevron_right),
                           ),
-                        );
-                      },
-                    ),
+                          title: Text(
+                            '${movie.title} (${movie.year})',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              '${movie.genre} • ${movie.overview}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          trailing: IconButton(
+                            icon: Icon(
+                              isSaved ? Icons.bookmark : Icons.bookmark_border,
+                              color: isSaved ? colorScheme.primary : null,
+                            ),
+                            tooltip: isSaved
+                                ? 'Видалити зі списку перегляду'
+                                : 'Додати до списку перегляду',
+                            onPressed: () => dao.toggleMovie(movie),
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
             ),
           ],
         ),
