@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'screens/movie_search_screen.dart';
+import 'navigation/app_navigation.dart';
 
 void main() {
   runApp(const MovieTrackerApp());
@@ -10,9 +10,10 @@ class MovieTrackerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return MaterialApp.router(
       title: 'Movie Tracker',
       debugShowCheckedModeBanner: false,
+      routerConfig: appRouter,
       themeMode: ThemeMode.dark,
       darkTheme: ThemeData(
         useMaterial3: true,
@@ -22,7 +23,6 @@ class MovieTrackerApp extends StatelessWidget {
         ),
         scaffoldBackgroundColor: const Color(0xFF0F111A),
       ),
-      home: const MovieSearchScreen(),
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/movie.dart';
+import '../navigation/navigation_routes.dart';
 
 class MovieSearchScreen extends StatefulWidget {
   const MovieSearchScreen({super.key});
@@ -47,6 +48,18 @@ class _MovieSearchScreenState extends State<MovieSearchScreen> {
     });
   }
 
+  void _openMovieDetails(Movie movie) {
+    MovieDetailRoute(
+      movieId: movie.id,
+      meta: MovieTransitionMeta(
+        sourceLabel: _savedQuery.isEmpty
+            ? 'Загальний каталог'
+            : 'Результати пошуку',
+        searchQuery: _savedQuery.isEmpty ? null : _savedQuery,
+      ),
+    ).push(context);
+  }
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -68,6 +81,11 @@ class _MovieSearchScreenState extends State<MovieSearchScreen> {
               tooltip: 'Скинути пошук',
               icon: const Icon(Icons.refresh),
             ),
+          IconButton(
+            onPressed: () => const WatchlistRoute().push(context),
+            tooltip: 'Список перегляду',
+            icon: const Icon(Icons.bookmarks_outlined),
+          ),
         ],
       ),
       body: Padding(
@@ -80,9 +98,9 @@ class _MovieSearchScreenState extends State<MovieSearchScreen> {
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => _performSearch(),
               onChanged: (_) {
-                if (_errorText != null) {
-                  setState(() => _errorText = null);
-                }
+                setState(() {
+                  if (_errorText != null) _errorText = null;
+                });
               },
               decoration: InputDecoration(
                 labelText: 'Пошук фільму (назва або жанр)',
@@ -158,10 +176,12 @@ class _MovieSearchScreenState extends State<MovieSearchScreen> {
                       itemBuilder: (context, index) {
                         final movie = _filteredMovies[index];
                         return Card(
+                          clipBehavior: Clip.antiAlias,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: ListTile(
+                            onTap: () => _openMovieDetails(movie),
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 16,
                               vertical: 8,
@@ -191,6 +211,7 @@ class _MovieSearchScreenState extends State<MovieSearchScreen> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
+                            trailing: const Icon(Icons.chevron_right),
                           ),
                         );
                       },
