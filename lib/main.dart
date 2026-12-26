@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'data/local/movie_dao.dart';
 import 'data/local/watchlist_dao.dart';
 import 'navigation/app_navigation.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await WatchlistDao.instance.refresh();
-  runApp(const MovieTrackerApp());
+  await Future.wait([
+    WatchlistDao.instance.refresh(),
+    MovieDao.instance.refresh(),
+  ]);
+  runApp(const ProviderScope(child: MovieTrackerApp()));
 }
 
 class MovieTrackerApp extends StatelessWidget {

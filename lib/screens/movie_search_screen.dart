@@ -1,64 +1,57 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/local/watchlist_dao.dart';
 import '../data/local/watchlist_entity.dart';
 import '../models/movie.dart';
 import '../navigation/navigation_routes.dart';
+import '../providers/movies_provider.dart';
+import '../widgets/movie_shimmer.dart';
+import '../widgets/rating_bar.dart';
 import '../widgets/token_dialog.dart';
 
-class MovieSearchScreen extends StatefulWidget {
+class MovieSearchScreen extends ConsumerStatefulWidget {
   const MovieSearchScreen({super.key});
 
   @override
-  State<MovieSearchScreen> createState() => _MovieSearchScreenState();
+  ConsumerState<MovieSearchScreen> createState() => _MovieSearchScreenState();
 }
 
-class _MovieSearchScreenState extends State<MovieSearchScreen> {
+class _MovieSearchScreenState extends ConsumerState<MovieSearchScreen> {
   final TextEditingController _searchController = TextEditingController();
-
-  String _savedQuery = '';
   String? _errorText;
-  List<Movie> _filteredMovies = mockMovies;
 
   void _performSearch() {
     final query = _searchController.text.trim();
-
     if (query.isEmpty) {
-      setState(() {
-        _errorText = 'Введіть назву або жанр фільму для пошуку';
-      });
+      setState(() => _errorText = 'Введіть назву або жанр фільму для пошуку');
       return;
     }
-
-    final lowerQuery = query.toLowerCase();
-    final results = mockMovies.where((movie) {
-      return movie.title.toLowerCase().contains(lowerQuery) ||
-          movie.genre.toLowerCase().contains(lowerQuery);
-    }).toList();
-
-    setState(() {
-      _errorText = null;
-      _savedQuery = query;
-      _filteredMovies = results;
-    });
+    setState(() => _errorText = null);
+    ref.read(moviesProvider.notifier).search(query);
   }
 
   void _resetSearch() {
     _searchController.clear();
-    setState(() {
-      _errorText = null;
-      _savedQuery = '';
-      _filteredMovies = mockMovies;
-    });
+    setState(() => _errorText = null);
+    ref.read(moviesProvider.notifier).resetSearch();
   }
 
-  void _openMovieDetails(Movie movie) {
+  Future<void> _openTokenSettings() async {
+    final changed = await showTmdbTokenDialog(context);
+    if (changed && mounted) {
+      ref.read(moviesProvider.notifier).syncPopular();
+    }
+  }
+
+  void _openMovieDetails(Movie movie, String activeQuery) {
     MovieDetailRoute(
       movieId: movie.id,
       meta: MovieTransitionMeta(
-        sourceLabel: _savedQuery.isEmpty
-            ? 'Загальний каталог'
+        sourceLabel: activeQuery.isEmpty
+            ? 'Популярні TMDB'
             : 'Результати пошуку',
-        searchQuery: _savedQuery.isEmpty ? null : _savedQuery,
+        searchQuery: activeQuery.isEmpty ? null : activeQuery,
       ),
     ).push(context);
   }
@@ -71,8 +64,9 @@ class _MovieSearchScreenState extends State<MovieSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final uiState = ref.watch(moviesProvider);
     final colorScheme = Theme.of(context).colorScheme;
-    final dao = WatchlistDao.instance;
+    final watchlistDao = WatchlistDao.instance;
 
     return Scaffold(
       appBar: AppBar(
@@ -80,13 +74,13 @@ class _MovieSearchScreenState extends State<MovieSearchScreen> {
         centerTitle: true,
         actions: [
           IconButton(
-            onPressed: () => showTmdbTokenDialog(context),
+            onPressed: _openTokenSettings,
             tooltip: 'TMDB Bearer Token',
             icon: const Icon(Icons.key_outlined),
           ),
           StreamBuilder<List<WatchlistEntity>>(
-            stream: dao.watchAll(),
-            initialData: dao.currentItems,
+            stream: watchlistDao.watchAll(),
+            initialData: watchlistDao.currentItems,
             builder: (context, snapshot) {
               final count = snapshot.data?.length ?? 0;
               return IconButton(
@@ -103,157 +97,354 @@ class _MovieSearchScreenState extends State<MovieSearchScreen> {
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextField(
-              controller: _searchController,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (_) => _performSearch(),
-              onChanged: (_) {
-                setState(() {
-                  if (_errorText != null) _errorText = null;
-                });
-              },
-              decoration: InputDecoration(
-                labelText: 'Пошук фільму (назва або жанр)',
-                hintText: 'Наприклад: Інтерстеллар або Фантастика',
-                prefixIcon: const Icon(Icons.search),
-                errorText: _errorText,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _searchController,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (_) => _performSearch(),
+                    onChanged: (_) {
+                      setState(() {
+                        if (_errorText != null) _errorText = null;
+                      });
+                    },
+                    decoration: InputDecoration(
+                      labelText: 'Пошук фільму (TMDB / кеш)',
+                      prefixIcon: const Icon(Icons.search),
+                      errorText: _errorText,
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      suffixIcon: _searchController.text.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear),
+                              onPressed: _resetSearch,
+                            )
+                          : null,
+                    ),
+                  ),
                 ),
-                suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear),
-                        onPressed: _resetSearch,
-                      )
-                    : null,
-              ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _performSearch,
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 15,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text('Знайти'),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _performSearch,
-              icon: const Icon(Icons.movie_filter),
-              label: const Text('Знайти'),
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            if (_savedQuery.isNotEmpty)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Пошук: "$_savedQuery" (знайдено: ${_filteredMovies.length})',
-                        style: TextStyle(
-                          color: colorScheme.onPrimaryContainer,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: _resetSearch,
-                      child: const Text('Скинути'),
-                    ),
-                  ],
-                ),
-              ),
             Expanded(
-              child: StreamBuilder<List<WatchlistEntity>>(
-                stream: dao.watchAll(),
-                initialData: dao.currentItems,
-                builder: (context, snapshot) {
-                  final savedIds = (snapshot.data ?? const [])
-                      .map((e) => e.movieId)
-                      .toSet();
-
-                  if (_filteredMovies.isEmpty) {
-                    return Center(
-                      child: Text(
-                        'За запитом "$_savedQuery" нічого не знайдено.',
-                        style: Theme.of(context).textTheme.bodyLarge,
-                        textAlign: TextAlign.center,
-                      ),
-                    );
-                  }
-
-                  return ListView.separated(
-                    itemCount: _filteredMovies.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      final movie = _filteredMovies[index];
-                      final isSaved = savedIds.contains(movie.id);
-
-                      return Card(
-                        clipBehavior: Clip.antiAlias,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+              child: switch (uiState) {
+                MoviesLoading() => const MovieGridShimmer(),
+                MoviesError(:final message, :final missingToken) => Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          missingToken
+                              ? Icons.vpn_key_outlined
+                              : Icons.cloud_off,
+                          size: 56,
+                          color: colorScheme.primary,
                         ),
-                        child: ListTile(
-                          onTap: () => _openMovieDetails(movie),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
+                        const SizedBox(height: 14),
+                        Text(
+                          message,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyLarge,
+                        ),
+                        const SizedBox(height: 16),
+                        FilledButton.icon(
+                          onPressed: missingToken
+                              ? _openTokenSettings
+                              : () => ref
+                                    .read(moviesProvider.notifier)
+                                    .syncPopular(),
+                          icon: Icon(missingToken ? Icons.key : Icons.refresh),
+                          label: Text(
+                            missingToken
+                                ? 'Ввести TMDB Bearer Token'
+                                : 'Спробувати знову',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                MoviesSuccess(
+                  :final movies,
+                  :final isOffline,
+                  :final isSyncing,
+                  :final infoBanner,
+                  :final activeQuery,
+                ) =>
+                  Column(
+                    children: [
+                      if (isSyncing)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: LinearProgressIndicator(minHeight: 2),
+                        ),
+                      if (infoBanner != null)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
                             vertical: 8,
                           ),
-                          leading: CircleAvatar(
-                            backgroundColor: colorScheme.primaryContainer,
-                            foregroundColor: colorScheme.onPrimaryContainer,
-                            child: Text(
-                              movie.rating.toStringAsFixed(1),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
+                          margin: const EdgeInsets.only(bottom: 10),
+                          decoration: BoxDecoration(
+                            color: isOffline
+                                ? Colors.amber.withValues(alpha: 0.18)
+                                : colorScheme.errorContainer.withValues(
+                                    alpha: 0.45,
+                                  ),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isOffline
+                                  ? Colors.amber.withValues(alpha: 0.5)
+                                  : colorScheme.error.withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                isOffline ? Icons.wifi_off : Icons.info_outline,
+                                size: 18,
+                                color: isOffline
+                                    ? Colors.amber
+                                    : colorScheme.error,
                               ),
-                            ),
-                          ),
-                          title: Text(
-                            '${movie.title} (${movie.year})',
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Text(
-                              '${movie.genre} • ${movie.overview}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          trailing: IconButton(
-                            icon: Icon(
-                              isSaved ? Icons.bookmark : Icons.bookmark_border,
-                              color: isSaved ? colorScheme.primary : null,
-                            ),
-                            tooltip: isSaved
-                                ? 'Видалити зі списку перегляду'
-                                : 'Додати до списку перегляду',
-                            onPressed: () => dao.toggleMovie(movie),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  infoBanner,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      );
-                    },
-                  );
-                },
+                      if (activeQuery.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Пошук: "$activeQuery" (${movies.length})',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _resetSearch,
+                                child: const Text('Скинути'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      Expanded(
+                        child: movies.isEmpty
+                            ? const Center(child: Text('Фільмів не знайдено.'))
+                            : RefreshIndicator(
+                                onRefresh: () => ref
+                                    .read(moviesProvider.notifier)
+                                    .syncPopular(),
+                                child: StreamBuilder<List<WatchlistEntity>>(
+                                  stream: watchlistDao.watchAll(),
+                                  initialData: watchlistDao.currentItems,
+                                  builder: (context, snapshot) {
+                                    final savedIds = (snapshot.data ?? const [])
+                                        .map((e) => e.movieId)
+                                        .toSet();
+
+                                    return GridView.builder(
+                                      padding: const EdgeInsets.only(
+                                        bottom: 16,
+                                      ),
+                                      gridDelegate:
+                                          const SliverGridDelegateWithFixedCrossAxisCount(
+                                            crossAxisCount: 2,
+                                            crossAxisSpacing: 12,
+                                            mainAxisSpacing: 12,
+                                            childAspectRatio: 0.58,
+                                          ),
+                                      itemCount: movies.length,
+                                      itemBuilder: (context, index) {
+                                        final movie = movies[index];
+                                        final isSaved = savedIds.contains(
+                                          movie.id,
+                                        );
+
+                                        return _MovieGridCard(
+                                          movie: movie,
+                                          isSaved: isSaved,
+                                          onTap: () => _openMovieDetails(
+                                            movie,
+                                            activeQuery,
+                                          ),
+                                          onToggleWatchlist: () =>
+                                              watchlistDao.toggleMovie(movie),
+                                        );
+                                      },
+                                    );
+                                  },
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MovieGridCard extends StatelessWidget {
+  final Movie movie;
+  final bool isSaved;
+  final VoidCallback onTap;
+  final VoidCallback onToggleWatchlist;
+
+  const _MovieGridCard({
+    required this.movie,
+    required this.isSaved,
+    required this.onTap,
+    required this.onToggleWatchlist,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final posterUrl = movie.posterUrl;
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (posterUrl != null)
+                    CachedNetworkImage(
+                      imageUrl: posterUrl,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) => Container(
+                        color: const Color(0xFF1D2030),
+                        child: const Center(
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                      errorWidget: (_, __, ___) =>
+                          _PosterFallback(title: movie.title),
+                    )
+                  else
+                    _PosterFallback(title: movie.title),
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Material(
+                      color: Colors.black54,
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        visualDensity: VisualDensity.compact,
+                        iconSize: 20,
+                        icon: Icon(
+                          isSaved ? Icons.bookmark : Icons.bookmark_border,
+                          color: isSaved ? colorScheme.primary : Colors.white,
+                        ),
+                        onPressed: onToggleWatchlist,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    movie.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    movie.year > 0
+                        ? '${movie.year} • ${movie.genre}'
+                        : movie.genre,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 4),
+                  RatingBar(ratingOutOfTen: movie.rating, starSize: 14),
+                ],
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _PosterFallback extends StatelessWidget {
+  final String title;
+
+  const _PosterFallback({required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: const Color(0xFF1E2235),
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.movie_outlined, size: 42, color: Colors.white54),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 12, color: Colors.white70),
+          ),
+        ],
       ),
     );
   }

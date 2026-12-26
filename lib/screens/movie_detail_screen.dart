@@ -1,9 +1,12 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../data/local/movie_dao.dart';
 import '../data/local/watchlist_dao.dart';
 import '../data/local/watchlist_entity.dart';
 import '../models/movie.dart';
 import '../navigation/navigation_routes.dart';
+import '../widgets/rating_bar.dart';
 
 class MovieDetailScreen extends StatelessWidget {
   final int movieId;
@@ -12,6 +15,13 @@ class MovieDetailScreen extends StatelessWidget {
   const MovieDetailScreen({super.key, required this.movieId, this.meta});
 
   Movie? _findMovieById(int id) {
+    final fromCache = MovieDao.instance.findByIdSync(id);
+    if (fromCache != null) return fromCache;
+
+    for (final item in WatchlistDao.instance.currentItems) {
+      if (item.movieId == id) return item.toMovie();
+    }
+
     for (final movie in mockMovies) {
       if (movie.id == id) return movie;
     }
@@ -52,6 +62,8 @@ class MovieDetailScreen extends StatelessWidget {
       );
     }
 
+    final posterUrl = movie.posterUrl;
+
     return Scaffold(
       appBar: AppBar(
         title: Text(movie.title),
@@ -66,38 +78,24 @@ class MovieDetailScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              height: 210,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                gradient: LinearGradient(
-                  colors: [
-                    colorScheme.primaryContainer,
-                    colorScheme.surfaceContainerHighest,
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-              ),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.movie_creation_outlined,
-                      size: 64,
-                      color: colorScheme.onPrimaryContainer,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Movie ID: #${movie.id}',
-                      style: TextStyle(
-                        color: colorScheme.onPrimaryContainer,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: SizedBox(
+                height: 320,
+                child: posterUrl != null
+                    ? CachedNetworkImage(
+                        imageUrl: posterUrl,
+                        fit: BoxFit.cover,
+                        placeholder: (_, __) => Container(
+                          color: const Color(0xFF1D2030),
+                          child: const Center(
+                            child: CircularProgressIndicator(),
+                          ),
+                        ),
+                        errorWidget: (_, __, ___) =>
+                            _detailPosterPlaceholder(colorScheme, movie.id),
+                      )
+                    : _detailPosterPlaceholder(colorScheme, movie.id),
               ),
             ),
             const SizedBox(height: 20),
@@ -107,22 +105,25 @@ class MovieDetailScreen extends StatelessWidget {
                 context,
               ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
             ),
+            const SizedBox(height: 10),
+            RatingBar(ratingOutOfTen: movie.rating, starSize: 22),
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                Chip(
-                  avatar: const Icon(Icons.star, size: 18, color: Colors.amber),
-                  label: Text('${movie.rating.toStringAsFixed(1)} / 10'),
-                ),
-                Chip(
-                  avatar: const Icon(Icons.calendar_today, size: 16),
-                  label: Text('${movie.year}'),
-                ),
+                if (movie.year > 0)
+                  Chip(
+                    avatar: const Icon(Icons.calendar_today, size: 16),
+                    label: Text('${movie.year}'),
+                  ),
                 Chip(
                   avatar: const Icon(Icons.category_outlined, size: 16),
                   label: Text(movie.genre),
+                ),
+                Chip(
+                  avatar: const Icon(Icons.tag, size: 16),
+                  label: Text('TMDB #${movie.id}'),
                 ),
               ],
             ),
@@ -157,7 +158,6 @@ class MovieDetailScreen extends StatelessWidget {
               ).textTheme.bodyLarge?.copyWith(height: 1.5),
             ),
             const SizedBox(height: 24),
-            // Реактивна кнопка додавання/видалення в SQLite Watchlist
             StreamBuilder<List<WatchlistEntity>>(
               stream: dao.watchAll(),
               initialData: dao.currentItems,
@@ -210,6 +210,35 @@ class MovieDetailScreen extends StatelessWidget {
                 ),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _detailPosterPlaceholder(ColorScheme colorScheme, int id) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            colorScheme.primaryContainer,
+            colorScheme.surfaceContainerHighest,
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.movie_creation_outlined,
+              size: 64,
+              color: colorScheme.onPrimaryContainer,
+            ),
+            const SizedBox(height: 8),
+            Text('Movie ID: #$id'),
           ],
         ),
       ),

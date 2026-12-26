@@ -6,8 +6,9 @@ class AppDatabase {
   static final AppDatabase instance = AppDatabase._internal();
 
   static const String _dbName = 'movie_tracker.db';
-  static const int _dbVersion = 2;
+  static const int _dbVersion = 3;
   static const String watchlistTable = 'watchlist';
+  static const String cachedMoviesTable = 'cached_movies';
 
   Database? _database;
 
@@ -34,17 +35,42 @@ class AppDatabase {
             rating REAL NOT NULL,
             overview TEXT NOT NULL,
             added_at INTEGER NOT NULL,
-            note TEXT
+            note TEXT,
+            poster_path TEXT
           )
         ''');
+
+        await _createCachedMoviesTable(db);
       },
-      // Міграція схеми з версії 1 до версії 2 (додавання поля note)
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await db.execute('ALTER TABLE $watchlistTable ADD COLUMN note TEXT');
         }
+        if (oldVersion < 3) {
+          await db.execute(
+            'ALTER TABLE $watchlistTable ADD COLUMN poster_path TEXT',
+          );
+          await _createCachedMoviesTable(db);
+        }
       },
     );
+  }
+
+  Future<void> _createCachedMoviesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $cachedMoviesTable (
+        id INTEGER PRIMARY KEY,
+        title TEXT NOT NULL,
+        year INTEGER NOT NULL,
+        genre TEXT NOT NULL,
+        rating REAL NOT NULL,
+        overview TEXT NOT NULL,
+        poster_path TEXT,
+        release_date TEXT,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        cached_at INTEGER NOT NULL
+      )
+    ''');
   }
 
   Future<void> close() async {
