@@ -9,6 +9,7 @@ import '../providers/movies_provider.dart';
 import '../widgets/movie_shimmer.dart';
 import '../widgets/rating_bar.dart';
 import '../widgets/token_dialog.dart';
+import '../widgets/background_sync_sheet.dart';
 
 class MovieSearchScreen extends ConsumerStatefulWidget {
   const MovieSearchScreen({super.key});
@@ -73,6 +74,11 @@ class _MovieSearchScreenState extends ConsumerState<MovieSearchScreen> {
         title: const Text('🎬 Каталог фільмів'),
         centerTitle: true,
         actions: [
+          IconButton(
+            onPressed: () => showBackgroundSyncSheet(context),
+            tooltip: 'Фонові сповіщення',
+            icon: const Icon(Icons.notifications_active_outlined),
+          ),
           IconButton(
             onPressed: _openTokenSettings,
             tooltip: 'TMDB Bearer Token',

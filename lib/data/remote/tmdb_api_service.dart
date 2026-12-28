@@ -53,6 +53,18 @@ class TmdbApiService {
     return _fetchMoviePage(uri, token);
   }
 
+  Future<MoviePageResponseDto> getNowPlayingMovies({
+    required String token,
+    int page = 1,
+  }) async {
+    final uri = _buildUri(
+      '/3/movie/now_playing',
+      token: token,
+      queryParams: {'page': '$page'},
+    );
+    return _fetchMoviePage(uri, token);
+  }
+
   Future<MoviePageResponseDto> searchMovies({
     required String token,
     required String query,
