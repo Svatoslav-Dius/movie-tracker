@@ -17,6 +17,9 @@ final class MoviesSuccess extends MoviesUiState {
   final bool isSyncing;
   final String? infoBanner;
   final String activeQuery;
+  final int currentPage;
+  final bool hasMore;
+  final bool isLoadingMore;
 
   const MoviesSuccess({
     required this.movies,
@@ -24,6 +27,9 @@ final class MoviesSuccess extends MoviesUiState {
     this.isSyncing = false,
     this.infoBanner,
     this.activeQuery = '',
+    this.currentPage = 1,
+    this.hasMore = false,
+    this.isLoadingMore = false,
   });
 }
 
@@ -47,9 +53,14 @@ class MoviesNotifier extends Notifier<MoviesUiState> {
   String _activeQuery = '';
   bool _isOffline = false;
   bool _isSyncing = false;
+  bool _isLoadingMore = false;
+  int _currentPage = 1;
+  int _totalPages = 1;
   String? _infoBanner;
 
   MovieRepository get _repository => ref.read(movieRepositoryProvider);
+
+  bool get _hasMore => !_isOffline && _currentPage < _totalPages;
 
   @override
   MoviesUiState build() {
@@ -58,11 +69,15 @@ class MoviesNotifier extends Notifier<MoviesUiState> {
     ref.onDispose(() => _cacheSub?.cancel());
 
     final initialCached = _repository.currentCachedMovies;
-    // Запускаємо фонову синхронізацію після побудови початкового стану
     Future.microtask(syncPopular);
 
     if (initialCached.isNotEmpty) {
-      return MoviesSuccess(movies: initialCached, isSyncing: true);
+      return MoviesSuccess(
+        movies: initialCached,
+        isSyncing: true,
+        currentPage: _currentPage,
+        hasMore: _hasMore,
+      );
     }
     return const MoviesLoading();
   }
@@ -75,6 +90,9 @@ class MoviesNotifier extends Notifier<MoviesUiState> {
         isOffline: _isOffline,
         isSyncing: _isSyncing,
         infoBanner: _infoBanner,
+        currentPage: _currentPage,
+        hasMore: _hasMore,
+        isLoadingMore: _isLoadingMore,
       );
     }
   }
@@ -82,6 +100,8 @@ class MoviesNotifier extends Notifier<MoviesUiState> {
   Future<void> syncPopular() async {
     _activeQuery = '';
     _isSyncing = true;
+    _isLoadingMore = false;
+    _currentPage = 1;
 
     final cached = await _repository.loadCachedMovies();
     if (cached.isNotEmpty) {
@@ -89,6 +109,8 @@ class MoviesNotifier extends Notifier<MoviesUiState> {
         movies: cached,
         isOffline: _isOffline,
         isSyncing: true,
+        currentPage: _currentPage,
+        hasMore: _hasMore,
       );
     } else {
       state = const MoviesLoading();
@@ -98,6 +120,10 @@ class MoviesNotifier extends Notifier<MoviesUiState> {
     _isSyncing = false;
     _isOffline = result.isOffline;
     _infoBanner = result.errorMessage;
+    if (result.isSuccess) {
+      _currentPage = 1;
+      _totalPages = result.totalPages;
+    }
 
     final updatedCache = _repository.currentCachedMovies;
     if (updatedCache.isNotEmpty) {
@@ -106,6 +132,8 @@ class MoviesNotifier extends Notifier<MoviesUiState> {
         isOffline: _isOffline,
         isSyncing: false,
         infoBanner: _infoBanner,
+        currentPage: _currentPage,
+        hasMore: _hasMore,
       );
     } else {
       state = MoviesError(
@@ -113,6 +141,51 @@ class MoviesNotifier extends Notifier<MoviesUiState> {
         missingToken: result.missingToken,
       );
     }
+  }
+
+  /// Пагінація (Infinite Scroll): завантажує наступну сторінку популярних фільмів
+  Future<void> loadNextPage() async {
+    if (_activeQuery.isNotEmpty || _isSyncing || _isLoadingMore || !_hasMore) {
+      return;
+    }
+
+    final currentMovies = _repository.currentCachedMovies;
+    if (currentMovies.isEmpty) return;
+
+    _isLoadingMore = true;
+    state = MoviesSuccess(
+      movies: currentMovies,
+      isOffline: _isOffline,
+      isSyncing: false,
+      infoBanner: _infoBanner,
+      currentPage: _currentPage,
+      hasMore: _hasMore,
+      isLoadingMore: true,
+    );
+
+    final nextPage = _currentPage + 1;
+    final result = await _repository.syncPopularMovies(page: nextPage);
+    _isLoadingMore = false;
+
+    if (result.isSuccess) {
+      _currentPage = nextPage;
+      _totalPages = result.totalPages;
+      _isOffline = false;
+      _infoBanner = null;
+    } else {
+      _isOffline = result.isOffline;
+      _infoBanner = result.errorMessage;
+    }
+
+    state = MoviesSuccess(
+      movies: _repository.currentCachedMovies,
+      isOffline: _isOffline,
+      isSyncing: false,
+      infoBanner: _infoBanner,
+      currentPage: _currentPage,
+      hasMore: _hasMore,
+      isLoadingMore: false,
+    );
   }
 
   Future<void> search(String query) async {
@@ -129,6 +202,8 @@ class MoviesNotifier extends Notifier<MoviesUiState> {
       isOffline: _isOffline,
       isSyncing: true,
       activeQuery: trimmed,
+      currentPage: 1,
+      hasMore: false,
     );
 
     final results = await _repository.searchMovies(trimmed);
@@ -140,6 +215,8 @@ class MoviesNotifier extends Notifier<MoviesUiState> {
           ? 'Пошук виконано по локальному кешу (офлайн)'
           : null,
       activeQuery: trimmed,
+      currentPage: 1,
+      hasMore: false,
     );
   }
 
@@ -152,6 +229,9 @@ class MoviesNotifier extends Notifier<MoviesUiState> {
         isOffline: _isOffline,
         isSyncing: false,
         infoBanner: _infoBanner,
+        currentPage: _currentPage,
+        hasMore: _hasMore,
+        isLoadingMore: _isLoadingMore,
       );
     } else {
       syncPopular();

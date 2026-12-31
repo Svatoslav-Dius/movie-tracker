@@ -16,6 +16,8 @@ class SyncResult {
     this.errorMessage,
     this.totalPages = 1,
   });
+
+  bool get isSuccess => !isOffline && !missingToken && errorMessage == null;
 }
 
 class MovieRepository {

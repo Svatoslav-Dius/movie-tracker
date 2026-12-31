@@ -6,10 +6,10 @@ import '../data/local/watchlist_entity.dart';
 import '../models/movie.dart';
 import '../navigation/navigation_routes.dart';
 import '../providers/movies_provider.dart';
+import '../widgets/background_sync_sheet.dart';
 import '../widgets/movie_shimmer.dart';
 import '../widgets/rating_bar.dart';
 import '../widgets/token_dialog.dart';
-import '../widgets/background_sync_sheet.dart';
 
 class MovieSearchScreen extends ConsumerStatefulWidget {
   const MovieSearchScreen({super.key});
@@ -20,7 +20,22 @@ class MovieSearchScreen extends ConsumerStatefulWidget {
 
 class _MovieSearchScreenState extends ConsumerState<MovieSearchScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
   String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (position.pixels >= position.maxScrollExtent - 300) {
+      ref.read(moviesProvider.notifier).loadNextPage();
+    }
+  }
 
   void _performSearch() {
     final query = _searchController.text.trim();
@@ -59,6 +74,8 @@ class _MovieSearchScreenState extends ConsumerState<MovieSearchScreen> {
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -199,6 +216,9 @@ class _MovieSearchScreenState extends ConsumerState<MovieSearchScreen> {
                   :final isSyncing,
                   :final infoBanner,
                   :final activeQuery,
+                  :final currentPage,
+                  :final hasMore,
+                  :final isLoadingMore,
                 ) =>
                   Column(
                     children: [
@@ -283,35 +303,58 @@ class _MovieSearchScreenState extends ConsumerState<MovieSearchScreen> {
                                         .map((e) => e.movieId)
                                         .toSet();
 
-                                    return GridView.builder(
-                                      padding: const EdgeInsets.only(
-                                        bottom: 16,
-                                      ),
-                                      gridDelegate:
-                                          const SliverGridDelegateWithFixedCrossAxisCount(
-                                            crossAxisCount: 2,
-                                            crossAxisSpacing: 12,
-                                            mainAxisSpacing: 12,
-                                            childAspectRatio: 0.58,
-                                          ),
-                                      itemCount: movies.length,
-                                      itemBuilder: (context, index) {
-                                        final movie = movies[index];
-                                        final isSaved = savedIds.contains(
-                                          movie.id,
-                                        );
+                                    return CustomScrollView(
+                                      controller: _scrollController,
+                                      physics:
+                                          const AlwaysScrollableScrollPhysics(),
+                                      slivers: [
+                                        SliverGrid(
+                                          delegate: SliverChildBuilderDelegate((
+                                            context,
+                                            index,
+                                          ) {
+                                            final movie = movies[index];
+                                            final isSaved = savedIds.contains(
+                                              movie.id,
+                                            );
 
-                                        return _MovieGridCard(
-                                          movie: movie,
-                                          isSaved: isSaved,
-                                          onTap: () => _openMovieDetails(
-                                            movie,
-                                            activeQuery,
+                                            return _MovieGridCard(
+                                              movie: movie,
+                                              isSaved: isSaved,
+                                              onTap: () => _openMovieDetails(
+                                                movie,
+                                                activeQuery,
+                                              ),
+                                              onToggleWatchlist: () =>
+                                                  watchlistDao.toggleMovie(
+                                                    movie,
+                                                  ),
+                                            );
+                                          }, childCount: movies.length),
+                                          gridDelegate:
+                                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                                crossAxisCount: 2,
+                                                crossAxisSpacing: 12,
+                                                mainAxisSpacing: 12,
+                                                childAspectRatio: 0.58,
+                                              ),
+                                        ),
+                                        SliverToBoxAdapter(
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 18,
+                                            ),
+                                            child: _buildPaginationFooter(
+                                              context,
+                                              activeQuery: activeQuery,
+                                              currentPage: currentPage,
+                                              hasMore: hasMore,
+                                              isLoadingMore: isLoadingMore,
+                                              totalLoaded: movies.length,
+                                            ),
                                           ),
-                                          onToggleWatchlist: () =>
-                                              watchlistDao.toggleMovie(movie),
-                                        );
-                                      },
+                                        ),
+                                      ],
                                     );
                                   },
                                 ),
@@ -323,6 +366,53 @@ class _MovieSearchScreenState extends ConsumerState<MovieSearchScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildPaginationFooter(
+    BuildContext context, {
+    required String activeQuery,
+    required int currentPage,
+    required bool hasMore,
+    required bool isLoadingMore,
+    required int totalLoaded,
+  }) {
+    if (activeQuery.isNotEmpty) {
+      return const SizedBox(height: 8);
+    }
+
+    if (isLoadingMore) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            'Завантаження сторінки ${currentPage + 1}...',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      );
+    }
+
+    if (hasMore) {
+      return Center(
+        child: Text(
+          'Завантажено: $totalLoaded (стор. $currentPage) • Прокрутіть нижче',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      );
+    }
+
+    return Center(
+      child: Text(
+        'Усі доступні фільми завантажено ($totalLoaded)',
+        style: Theme.of(context).textTheme.bodySmall,
       ),
     );
   }
@@ -362,13 +452,13 @@ class _MovieGridCard extends StatelessWidget {
                     CachedNetworkImage(
                       imageUrl: posterUrl,
                       fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(
+                      placeholder: (_, _) => Container(
                         color: const Color(0xFF1D2030),
                         child: const Center(
                           child: CircularProgressIndicator(strokeWidth: 2),
                         ),
                       ),
-                      errorWidget: (_, __, ___) =>
+                      errorWidget: (_, _, _) =>
                           _PosterFallback(title: movie.title),
                     )
                   else
@@ -410,7 +500,7 @@ class _MovieGridCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     movie.year > 0
-                        ? '${movie.year} • ${movie.genre}'
+                        ? '${movie.year} •${movie.genre}'
                         : movie.genre,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
